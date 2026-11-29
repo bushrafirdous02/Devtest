@@ -13,25 +13,50 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # =====================================================
+      # 1. CHECKOUT
+      # =====================================================
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # =====================================================
+      # 2. SETUP PYTHON
+      # =====================================================
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
+      # =====================================================
+      # 3. INSTALL DEPENDENCIES
+      # =====================================================
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+      # =====================================================
+      # 4. PYTHON SYNTAX CHECK
+      # =====================================================
 
       - name: Run Python syntax check
         run: |
           python -m compileall .
 
+      # =====================================================
+      # 5. RUN TESTS
+      # =====================================================
+
       - name: Run tests
+        id: tests
         run: |
           if [ -d tests ]; then
             python -m pytest
@@ -39,31 +64,57 @@ jobs:
             echo "No tests directory found. Skipping tests."
           fi
 
+      # =====================================================
+      # 6. CALCULATE CODE CHANGE METRICS
+      # =====================================================
+
       - name: Calculate change metrics
         id: changes
         run: |
           FILES_CHANGED=$(git diff --name-only HEAD^ HEAD | wc -l)
-          LINES_ADDED=$(git diff --numstat HEAD^ HEAD | awk '{sum += $1} END {print sum+0}')
-          LINES_DELETED=$(git diff --numstat HEAD^ HEAD | awk '{sum += $2} END {print sum+0}')
 
-          echo "Files changed: $FILES_CHANGED"
-          echo "Lines added: $LINES_ADDED"
-          echo "Lines deleted: $LINES_DELETED"
+          LINES_ADDED=$(git diff --numstat HEAD^ HEAD | \
+            awk '{sum += $1} END {print sum+0}')
+
+          LINES_DELETED=$(git diff --numstat HEAD^ HEAD | \
+            awk '{sum += $2} END {print sum+0}')
+
+          echo "========================================"
+          echo "DevTrack Change Analysis"
+          echo "========================================"
+          echo "Files changed : $FILES_CHANGED"
+          echo "Lines added   : $LINES_ADDED"
+          echo "Lines deleted : $LINES_DELETED"
+          echo "========================================"
 
           echo "FILES_CHANGED=$FILES_CHANGED" >> $GITHUB_ENV
           echo "LINES_ADDED=$LINES_ADDED" >> $GITHUB_ENV
           echo "LINES_DELETED=$LINES_DELETED" >> $GITHUB_ENV
 
-      - name: Send results to DevTrack
+      # =====================================================
+      # 7. SEND CHANGE DATA TO DEVTRACK
+      # =====================================================
+
+      - name: Analyze deployment risk with DevTrack
+        id: devtrack
         if: success()
         env:
           DEVTRACK_CI_TOKEN: ${{ secrets.DEVTRACK_CI_TOKEN }}
         run: |
-          curl --fail-with-body -X POST "https://headboard-strainer-hydrogen.ngrok-free.dev/api/risk/ci" \
+
+          echo "========================================"
+          echo "Sending deployment data to DevTrack..."
+          echo "========================================"
+
+          curl --silent \
+            --show-error \
+            --fail-with-body \
+            -X POST \
+            "https://headboard-strainer-hydrogen.ngrok-free.dev/api/risk/ci" \
             -H "Content-Type: application/json" \
             -H "X-DevTrack-Token: $DEVTRACK_CI_TOKEN" \
             -d "{
-              \"project_id\": 4,
+              \"project_id\": 1,
               \"files_changed\": $FILES_CHANGED,
               \"lines_added\": $LINES_ADDED,
               \"lines_deleted\": $LINES_DELETED,
@@ -71,7 +122,99 @@ jobs:
               \"vulnerabilities\": 0,
               \"dependency_changes\": 0,
               \"previous_failures\": 0
-            }"
+            }" \
+            -o devtrack-risk.json
+
+          echo ""
+          echo "DevTrack response received."
+
+      # =====================================================
+      # 8. DISPLAY DEVTRACK RISK RESULT
+      # =====================================================
+
+      - name: Display DevTrack risk result
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+
+          with open("devtrack-risk.json", "r") as file:
+              data = json.load(file)
+
+          print("")
+          print("========================================")
+          print("       DEVTRACK RISK ANALYSIS")
+          print("========================================")
+          print(f"Risk Score      : {data.get('risk_score')}/100")
+          print(f"Risk Level      : {data.get('risk_level')}")
+          print(f"Decision        : {data.get('decision')}")
+          print(f"Rule Score      : {data.get('rule_based_score')}")
+          print(f"ML Score        : {data.get('ml_score')}")
+          print("----------------------------------------")
+          print("Recommended Action:")
+          print(data.get("recommended_action"))
+          print("========================================")
+          PY
+
+      # =====================================================
+      # 9. ENFORCE DEVTRACK DEPLOYMENT DECISION
+      # =====================================================
+
+      - name: Enforce DevTrack deployment decision
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+
+          with open("devtrack-risk.json", "r") as file:
+              data = json.load(file)
+
+          risk_score = float(data.get("risk_score", 100))
+          decision = data.get("decision", "Blocked")
+
+          print("")
+          print("========================================")
+          print("       DEVTRACK DEPLOYMENT GATE")
+          print("========================================")
+          print(f"Risk Score : {risk_score}/100")
+          print(f"Decision   : {decision}")
+          print("========================================")
+
+          if decision == "Safe":
+              print("✅ SAFE")
+              print("Deployment may proceed automatically.")
+
+          elif decision == "Deploy with Monitoring":
+              print("🟡 DEPLOY WITH MONITORING")
+              print("Deployment may proceed with enhanced monitoring.")
+
+          elif decision == "Manual Approval":
+              print("🟠 MANUAL APPROVAL REQUIRED")
+              print("Deployment is stopped until manual approval.")
+              sys.exit(1)
+
+          elif decision == "Blocked":
+              print("🔴 DEPLOYMENT BLOCKED")
+              print("Critical deployment risk detected.")
+              sys.exit(1)
+
+          else:
+              print("🔴 UNKNOWN DECISION")
+              print("DevTrack returned an unexpected decision.")
+              sys.exit(1)
+
+          print("========================================")
+          PY
+
+      # =====================================================
+      # 10. CI COMPLETED
+      # =====================================================
 
       - name: CI completed
-        run: echo "DevTrack CI pipeline completed successfully."
+        if: success()
+        run: |
+          echo "========================================"
+          echo "DevTrack CI pipeline completed successfully."
+          echo "Deployment decision approved by DevTrack."
+          echo "========================================"
