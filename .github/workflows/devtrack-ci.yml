@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
       # =====================================================
       # 1. CHECKOUT
       # =====================================================
@@ -31,7 +32,29 @@ jobs:
         with:
           python-version: "3.11"
 
-            # =====================================================
+      # =====================================================
+      # 3. INSTALL DEPENDENCIES
+      # =====================================================
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          fi
+
+          pip install bandit
+
+      # =====================================================
+      # 4. PYTHON SYNTAX CHECK
+      # =====================================================
+
+      - name: Run Python syntax check
+        run: |
+          python -m compileall .
+
+      # =====================================================
       # 5. SECURITY SCAN - BANDIT
       # =====================================================
 
@@ -70,15 +93,7 @@ jobs:
           echo "========================================"
 
       # =====================================================
-      # 4. PYTHON SYNTAX CHECK
-      # =====================================================
-
-      - name: Run Python syntax check
-        run: |
-          python -m compileall .
-
-      # =====================================================
-      # 5. RUN TESTS
+      # 6. RUN TESTS
       # =====================================================
 
       - name: Run tests
@@ -91,7 +106,7 @@ jobs:
           fi
 
       # =====================================================
-      # 6. CALCULATE CODE CHANGE METRICS
+      # 7. CALCULATE CODE CHANGE METRICS
       # =====================================================
 
       - name: Calculate change metrics
@@ -111,6 +126,7 @@ jobs:
           echo "Files changed : $FILES_CHANGED"
           echo "Lines added   : $LINES_ADDED"
           echo "Lines deleted : $LINES_DELETED"
+          echo "Security findings : $VULNERABILITIES"
           echo "========================================"
 
           echo "FILES_CHANGED=$FILES_CHANGED" >> $GITHUB_ENV
@@ -118,7 +134,7 @@ jobs:
           echo "LINES_DELETED=$LINES_DELETED" >> $GITHUB_ENV
 
       # =====================================================
-      # 7. SEND CHANGE DATA TO DEVTRACK
+      # 8. SEND DATA TO DEVTRACK
       # =====================================================
 
       - name: Analyze deployment risk with DevTrack
@@ -145,7 +161,7 @@ jobs:
               \"lines_added\": $LINES_ADDED,
               \"lines_deleted\": $LINES_DELETED,
               \"tests_passed\": true,
-              \"vulnerabilities\": $VULNERABILITIES,,
+              \"vulnerabilities\": $VULNERABILITIES,
               \"dependency_changes\": 0,
               \"previous_failures\": 0
             }" \
@@ -155,7 +171,7 @@ jobs:
           echo "DevTrack response received."
 
       # =====================================================
-      # 8. DISPLAY DEVTRACK RISK RESULT
+      # 9. DISPLAY DEVTRACK RISK RESULT
       # =====================================================
 
       - name: Display DevTrack risk result
@@ -183,7 +199,7 @@ jobs:
           PY
 
       # =====================================================
-      # 9. ENFORCE DEVTRACK DEPLOYMENT DECISION
+      # 10. ENFORCE DEVTRACK DEPLOYMENT DECISION
       # =====================================================
 
       - name: Enforce DevTrack deployment decision
@@ -234,7 +250,7 @@ jobs:
           PY
 
       # =====================================================
-      # 10. CI COMPLETED
+      # 11. CI COMPLETED
       # =====================================================
 
       - name: CI completed
