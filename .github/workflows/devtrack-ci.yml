@@ -145,7 +145,7 @@ jobs:
               \"lines_added\": $LINES_ADDED,
               \"lines_deleted\": $LINES_DELETED,
               \"tests_passed\": true,
-              \"vulnerabilities\": 0,
+              \"vulnerabilities\": $VULNERABILITIES,,
               \"dependency_changes\": 0,
               \"previous_failures\": 0
             }" \
